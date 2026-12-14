@@ -12,8 +12,8 @@ with its own saved data, that runs on top of Daylight UI. It holds none of Dayli
   Otherwise the new backup points at the export already stored, and the profile reads "No changes"
   in it. An export is dropped once no backup points at it.
 - **When.** About 20 seconds after login, then once an hour while you play. Also right before
-  Daylight UI replaces a profile: an import, a reset, a pack update, a delete, or a restore from
-  here. And on demand: the page's **Back up now**, or `/dui backup [note]`.
+  Daylight UI replaces a profile: an import, a reset, a pack update or a delete. And on demand: the
+  page's **Back up now**, or `/dui backup [note]`.
 - **Tiered retention**, in real time, each tier adjustable (0 = off):
 
   | Tier | Keeps one per | Default window |
@@ -32,8 +32,8 @@ with its own saved data, that runs on top of Daylight UI. It holds none of Dayli
 - **The list** (Daylight UI options > Plugins > Profile Backups, or `/dui backup open`) has one
   line per backup, newest first: when, why, and how many of its profiles had changed. Click a
   backup to open it. Its own actions are **Pin** and **Delete** (a manual backup has no Pin: it is always kept). Under it, each profile shows what
-  changed in it and has an **Actions** menu: restore over the profile of that name (everything is
-  backed up first, so it can be undone), restore as a new profile beside the others, or copy the
+  changed in it and has an **Actions** menu: restore as a new profile beside the others (then switch
+  to it on the Profiles page), bring a deleted profile back under its own name, or copy the
   export text.
 - **A getting-started guide** goes through all of this in Daylight UI's setup guide window, once per
   account after Daylight UI itself is set up. `/dui backup guide`, or the Setup guide button in
@@ -51,14 +51,13 @@ with its own saved data, that runs on top of Daylight UI. It holds none of Dayli
   ones and the ones before a change are always taken.
 - **An export is not everything.** Daylight UI's export leaves out what's learned as you play (the
   buff bar's history and spell names), a few window positions tied to one screen, and which
-  character uses which profile. A restore keeps your current values for those.
-- **Another profile's Edit Mode layout.** Restoring over a profile you aren't on brings its settings
-  and positions back but leaves its Edit Mode layout (writing it would make it this character's
-  active layout). Restore while on that profile, or restore as a new profile.
-- **Switching profile takes a reload**, so restoring over the profile in use ends with Daylight UI's
-  reload question.
+  character uses which profile. A restored profile takes those from the profile you're on.
+- **A backup comes back as a new profile.** Daylight UI (2.8.6 and later) never lets a plugin
+  replace or delete a saved profile, so nothing here writes over one. Switch to the restored profile
+  on the Profiles page (that takes a reload), and delete the old one there if you no longer want it.
+  The restored profile takes the backup's Edit Mode layout the first time you switch to it.
 - **It uses Daylight UI's internals.** `API.md` promises no export or import calls, so
-  `Capture.lua` calls `DaylightUI.Profiles`, `DaylightUI.DB` and `DaylightUI.EditMode` directly (the
+  `Capture.lua` calls `DaylightUI.Profiles` and `DaylightUI.DB` directly (the
   list is at the top of that file). They can change in any Daylight UI update. Every piece is
   checked before use: if one is gone the plugin says so once in chat and stops taking backups, and
   the ones you have can still be copied out as text.
