@@ -18,7 +18,7 @@ local MODULE = "ProfileBackups"
 local PAGE = MODULE .. ".main"
 local HEAD, LINE, FOOT = 26, 26, 26
 local INDENT = 22       -- how far a backup's profiles sit in from it
--- The second click a delete or a restore asks for, as Daylight UI's own
+-- The second click a delete asks for, as Daylight UI's own
 -- buttons do it (W.Confirm): "Click again" in the warning color for 3
 -- seconds, and a double-click's second half doesn't count.
 local CONFIRM = 3
@@ -28,7 +28,8 @@ local function settings() return Backups.Saved().settings end
 
 -- The list: one line per backup, newest first. A click opens a backup: its
 -- own actions (pin, delete) show on its line, and its profiles are listed
--- under it, each with an Actions menu (restore, restore as new, copy as text).
+-- under it, each with an Actions menu (restore as new, bring back a deleted
+-- one, copy as text).
 
 local open = setmetatable({}, { __mode = "k" }) -- the backups opened
 
@@ -113,26 +114,27 @@ local function act(line, index)
             Backups.Refresh()
         end
     else
-        -- A profile's actions, in a menu under its button. Restoring over a
-        -- profile asks for a second click on its row, as Daylight UI's own
-        -- menus do for a delete (the menu's `confirm`).
-        local gone = type(DUI.DB) == "table" and type(DUI.DB.Root) == "function"
-            and type((DUI.DB.Root().profileData or {})[name]) ~= "table"
-        local keys = { "restore", "new", "copy" }
-        local values = {
-            restore = gone and ("Bring " .. name .. " back") or ("Restore over " .. name),
+        -- A profile's actions, in a menu under its button. A backup comes
+        -- back as a new profile: Daylight UI keeps a saved one from being
+        -- replaced by a plugin. One that has since been deleted can come back
+        -- under its own name.
+        local keys, values = {}, {
+            back = "Bring " .. name .. " back",
             new = "Restore as a new profile",
             copy = "Copy as export text",
         }
+        if not Backups.Exists(name) then keys[#keys + 1] = "back" end
+        keys[#keys + 1] = "new"
+        keys[#keys + 1] = "copy"
         API.Menu(button, keys, values, nil, function(key)
-            if key == "restore" then
-                said(Backups.Restore(name, b))
+            if key == "back" then
+                said(Backups.BringBack(name, b))
             elseif key == "new" then
                 said(Backups.RestoreAs(name, b))
             elseif key == "copy" then
                 Backups.ShowText(name, b)
             end
-        end, 220, { confirm = { restore = true } })
+        end, 220)
     end
 end
 
@@ -323,7 +325,7 @@ DUI:RegisterModule(MODULE, {
                   set = function(v) settings().auto = v == true end,
                   default = function() return Store.DEFAULTS.auto end },
                 { type = "toggle", label = "Back up before a profile is replaced",
-                  desc = "Takes a backup of every profile right before an import, a reset, a pack update, a delete or a restore changes one.",
+                  desc = "Takes a backup of every profile right before an import, a reset, a pack update or a delete changes one.",
                   get = function() return settings().safety end,
                   set = function(v) settings().safety = v == true end,
                   default = function() return Store.DEFAULTS.safety end },

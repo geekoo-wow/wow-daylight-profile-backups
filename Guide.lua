@@ -125,7 +125,7 @@ Backups.GUIDE = {
         { title = "When",
           desc = "When a backup is taken.",
           text = "As you play: a little after you log in, then once an hour.\n\n"
-              .. "Before a change: right before an import, a reset, a pack update, a delete or a restore "
+              .. "Before a change: right before an import, a reset, a pack update or a delete "
               .. "replaces a profile, whatever the hour.\n\n"
               .. "When you ask: the page's Back up now button, or /dui backup with a note of your own. "
               .. "These are kept until you delete them.\n\n"
@@ -146,9 +146,9 @@ Backups.GUIDE = {
           text = "Open Daylight UI's options and pick Backups under Plugins, or type /dui backup open.\n\n"
               .. "The list has one line per backup, newest first. Click one to open it: Pin keeps it "
               .. "whatever its age, Delete removes it on a second click.\n\n"
-              .. "Under it, each profile says what had changed, and its Actions menu can restore it over "
-              .. "the profile of that name, restore it as a new profile beside the others, or copy its export text. "
-              .. "Everything is backed up first, so a restore can itself be undone.\n\n"
+              .. "Under it, each profile says what had changed, and its Actions menu can restore it as a new "
+              .. "profile beside the others, bring it back under its own name if it was deleted, or copy its export text. "
+              .. "Switch to the restored profile on the Profiles page, and delete the old one there if you no longer want it.\n\n"
               .. "Take one now if you like:",
           buttons = { { text = "Back up now", onClick = backUp, main = true } } },
     },

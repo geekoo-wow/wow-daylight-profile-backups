@@ -8,12 +8,14 @@
 -- backups, and the ones already kept stay readable as export text.
 --
 --   DaylightUI.Profiles  Snapshot, Encode, Unpack, Decode, PREFIX, Names,
---                        Build, Replace, Create, AskReload, ShowText, Wrap,
---                        WINDOW_SPOTS; wrapped: Replace, ImportInto,
---                        UpdateFromPack, ResetPreset, Delete, Rename
---   DaylightUI.DB        Root, ActiveName, Fill
---   DaylightUI.EditMode  Exists, Replace
---   DaylightUI.AfterCombat, DaylightUI.Print
+--                        Create, MAX_NAME, ShowText, Wrap, WINDOW_SPOTS;
+--                        wrapped: Replace, ImportInto, UpdateFromPack,
+--                        ResetPreset, Delete, Rename
+--   DaylightUI.DB        Root, ActiveName
+--   DaylightUI.Print
+--
+-- It only reads profiles and adds new ones: Daylight UI refuses a plugin
+-- that replaces or deletes a saved profile. The wraps only listen.
 
 local ADDON, ns = ...
 local Store = ns.Store
@@ -58,10 +60,10 @@ local function parts()
     local P, DB = DUI.Profiles, DUI.DB
     local ok = type(P) == "table" and type(DB) == "table"
     if ok then
-        for _, k in ipairs({ "Snapshot", "Encode", "Unpack", "Decode", "Names", "Build", "Replace", "Create" }) do
+        for _, k in ipairs({ "Snapshot", "Encode", "Unpack", "Decode", "Names", "Create" }) do
             if type(P[k]) ~= "function" then ok = false end
         end
-        for _, k in ipairs({ "Root", "ActiveName", "Fill" }) do
+        for _, k in ipairs({ "Root", "ActiveName" }) do
             if type(DB[k]) ~= "function" then ok = false end
         end
         if type(P.PREFIX) ~= "string" then ok = false end
@@ -74,7 +76,7 @@ local function parts()
         end
         return nil
     end
-    return P, DB, type(DUI.EditMode) == "table" and DUI.EditMode or nil
+    return P, DB
 end
 Backups.Parts = parts
 
@@ -215,10 +217,9 @@ end)
 
 -- What the function that's about to replace a profile is doing.
 local reason
-local quiet = false -- our own restore, already backed up
 
 local function before(name, why)
-    if quiet or not Store.sv or not Store.Settings().safety then return end
+    if not Store.sv or not Store.Settings().safety then return end
     pcall(Backups.Take, why, nil, name)
 end
 
@@ -240,17 +241,18 @@ end
 local function hook()
     local P = parts()
     if not P or type(me.Wrap) ~= "function" then return end
-    me.Wrap(P, "Replace", function(original, name, new)
+    -- Arguments pass through whole: newer Daylight UIs take more than these.
+    me.Wrap(P, "Replace", function(original, name, ...)
         before(name, reason or "change")
-        return original(name, new)
+        return original(name, ...)
     end)
     wrapReason(P, "ImportInto", "import")
     wrapReason(P, "UpdateFromPack", "pack")
     wrapReason(P, "ResetPreset", "reset")
     if type(P.Delete) == "function" then
-        me.Wrap(P, "Delete", function(original, name)
+        me.Wrap(P, "Delete", function(original, name, ...)
             before(name, "delete")
-            return original(name)
+            return original(name, ...)
         end)
     end
     if type(P.Rename) == "function" then
@@ -273,69 +275,52 @@ hook()
 
 -- Putting a backup back
 
--- One profile of a backup, over the profile of that name. Everything as it
--- is now is backed up first, so a restore can itself be undone. A profile
--- that's gone is made again. Returns true, or false and a reason.
-function Backups.Restore(name, backup)
-    local P, DB, EM = parts()
-    if not P then return false, "Daylight UI changed" end
-    local shared, why = P.Decode(Store.Text(backup.profiles[name]))
-    if not shared then return false, why or "the backup can't be read" end
-    local when = Backups.When(backup.t)
+-- Daylight UI never lets a plugin replace or delete a saved profile (since
+-- 2.8.6, API.md "Daylight UI's internals"), so a backup only ever comes back
+-- as a new profile: the player switches to it, or deletes the old one, on the
+-- Profiles page.
+
+-- Whether a saved profile of that name is there now. A character that hasn't
+-- finished the setup guide runs on an unsaved stand-in, which isn't one.
+function Backups.Exists(name)
+    local _, DB = parts()
+    if not DB then return false end
     local data = DB.Root().profileData
-    local old = type(data) == "table" and data[name]
-    if type(old) ~= "table" or old.unsaved then
-        local made, whyNot = P.Create(name, shared)
-        if not made then return false, whyNot end
-        say("the profile %s is back, as it was on %s. Choose it on the Profiles page.", made, when)
-        refresh()
-        return true
-    end
-    Backups.Take("restore", nil, name)
-    old = DB.Fill(old)
-    local active = name == DB.ActiveName()
-    local new = P.Build(shared, nil, old)
-    -- What the profile carries besides its settings stays (the pack it came
-    -- from, the upgrades it has had), as on an import.
-    for k, v in pairs(old) do
-        if new[k] == nil and k ~= "pendingLayout" then new[k] = v end
-    end
-    local layout = type(shared.layout) == "string" and shared.layout or nil
-    local hasLayout = EM and type(EM.Exists) == "function" and EM.Exists(name)
-    local layoutLeft = false
-    if not layout or active or hasLayout then
-        new.pendingLayout = old.pendingLayout
-        layoutLeft = layout ~= nil and not active
-    end
-    quiet = true
-    local ok, err = pcall(P.Replace, name, new)
-    quiet = false
-    if not ok then return false, tostring(err) end
-    if active then
-        if layout and EM and type(EM.Replace) == "function" then
-            local function put()
-                local done, whyNot = EM.Replace(layout, name)
-                if not done then say("couldn't put its Edit Mode layout back: %s.", tostring(whyNot)) end
-            end
-            if type(DUI.AfterCombat) == "function" then DUI.AfterCombat(put, "profile backups layout") else put() end
-        end
-        if type(P.AskReload) == "function" then P.AskReload() else say("type /reload to use it.") end
-    elseif layoutLeft then
-        -- Writing another profile's layout would make it this character's
-        -- active one, so that waits for a restore made while on that profile.
-        say("%s is back as it was on %s, except its Edit Mode layout: restore it while using that profile to bring the layout back too.",
-            name, when)
-    else
-        say("%s is back as it was on %s.", name, when)
-    end
-    refresh()
-    return true
+    local p = type(data) == "table" and data[name]
+    return type(p) == "table" and not p.unsaved
 end
 
--- One profile of a backup, as a new profile beside the others. Returns its
--- name, or nil and a reason.
+-- Whether the name is the stand-in's: making a profile under it would
+-- replace the settings in use.
+local function standIn(DB, name)
+    local data = DB.Root().profileData
+    for n, p in pairs(type(data) == "table" and data or {}) do
+        if type(p) == "table" and p.unsaved and string.lower(n) == string.lower(name) then return true end
+    end
+    return false
+end
+
+-- One profile of a backup that has since been deleted, made again under its
+-- own name. Returns its name, or nil and a reason.
+function Backups.BringBack(name, backup)
+    local P, DB = parts()
+    if not P then return nil, "Daylight UI changed" end
+    if Backups.Exists(name) then return nil, string.format("there's a profile called %s already", name) end
+    if standIn(DB, name) then return nil, "finish Daylight UI's setup guide first" end
+    local shared, why = P.Decode(Store.Text(backup.profiles[name]))
+    if not shared then return nil, why or "the backup can't be read" end
+    local made, whyNot = P.Create(name, shared)
+    if not made then return nil, whyNot end
+    say("the profile %s is back, as it was on %s. Choose it on the Profiles page.", made, Backups.When(backup.t))
+    refresh()
+    return made
+end
+
+-- One profile of a backup, as a new profile beside the others, named after it
+-- with the backup's time ("Main 14 Dec 21:57"). Returns its name, or nil and a
+-- reason.
 function Backups.RestoreAs(name, backup)
-    local P = parts()
+    local P, DB = parts()
     if not P then return nil, "Daylight UI changed" end
     local shared, why = P.Decode(Store.Text(backup.profiles[name]))
     if not shared then return nil, why or "the backup can't be read" end
@@ -345,7 +330,11 @@ function Backups.RestoreAs(name, backup)
     for i = 1, 20 do
         local tail = " " .. stamp .. (i > 1 and (" " .. i) or "")
         local try = string.sub(name, 1, math.max(1, max - #tail)) .. tail
-        made, whyNot = P.Create(try, shared)
+        if standIn(DB, try) then
+            made, whyNot = nil, "finish Daylight UI's setup guide first"
+        else
+            made, whyNot = P.Create(try, shared)
+        end
         if made then break end
     end
     if not made then return nil, whyNot end

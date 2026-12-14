@@ -132,26 +132,6 @@ T.test("backups: automatic ones wait an hour; a manual one never does, changed o
     errorsFree()
 end)
 
-T.test("backups: restoring a profile over itself brings the setting back and can be undone", function()
-    local DUI, B, Store = load()
-    local name = DUI.DB.ActiveName()
-    DUI:Set("general", "borderPx", 3)
-    local good = B.Take("auto")
-    stub.SetTime(T0 + 5 * 60)
-    DUI:Set("general", "borderPx", 7)
-    local ok, why = B.Restore(name, good)
-    T.truthy(ok, tostring(why))
-    T.eq(DUI.DB.Root().profileData[name].general.borderPx, 3, "as it was")
-    local list = Store.Backups()
-    T.eq(#list, 2, "everything was backed up first")
-    T.eq(list[2].why, "restore"); T.eq(list[2].about, name)
-    T.eq(B.WhyText(list[2]), "Before a restore of " .. name)
-    T.truthy(list[2].profiles.Main.same, "the other profile rides along at no cost")
-    T.truthy(B.Restore(name, list[2]))
-    T.eq(DUI.DB.Root().profileData[name].general.borderPx, 7, "the restore undone")
-    errorsFree()
-end)
-
 T.test("backups: an entry that points at an older export restores like any other", function()
     local DUI, B, Store = load()
     local name = DUI.DB.ActiveName()
@@ -162,8 +142,9 @@ T.test("backups: an entry that points at an older export restores like any other
     Store.Remove(first)
     T.eq(Store.Size(), 1)
     DUI:Set("general", "borderPx", 7)
-    T.truthy(B.Restore(name, manual))
-    T.eq(DUI.DB.Root().profileData[name].general.borderPx, 3)
+    local made = B.RestoreAs(name, manual)
+    T.truthy(made)
+    T.eq(DUI.DB.Fill(DUI.DB.Root().profileData[made]).general.borderPx, 3)
     errorsFree()
 end)
 
@@ -225,8 +206,12 @@ T.test("backups: a deleted profile stays in the backup taken before, and can be 
     T.truthy(before.profiles.Spare, "it's in there")
     stub.SetTime(T0 + 2 * H)
     T.isnil(B.Take("auto").profiles.Spare, "and not in the next one")
-    T.truthy(B.Restore("Spare", before))
+    T.falsy(B.Exists("Spare"))
+    T.eq(B.BringBack("Spare", before), "Spare", "under its own name")
     T.eq(DUI.DB.Fill(DUI.DB.Root().profileData.Spare).general.borderPx, 5)
+    local again, why = B.BringBack("Spare", before)
+    T.isnil(again, "not over the one that's there now")
+    T.eq(type(why), "string")
     errorsFree()
 end)
 
@@ -243,20 +228,42 @@ T.test("backups: a renamed profile keeps its history under the new name", functi
     errorsFree()
 end)
 
-T.test("backups: a restore of a profile that isn't in use leaves the one in use alone", function()
+-- Daylight UI (2.8.6 on) refuses a plugin that replaces or deletes a saved
+-- profile, so nothing here may try: a backup only comes back beside the others.
+T.test("backups: putting a backup back never replaces or deletes a saved profile", function()
     local DUI, B, Store = load()
     local P = DUI.Profiles
-    P.Create("Other")
+    P.Create("Spare")
     local data = DUI.DB.Root().profileData
-    data.Other.general.borderPx = 4
+    data.Spare.general.borderPx = 4
     local good = B.Take("auto")
-    data.Other.general.borderPx = 8
-    local active = DUI.DB.ActiveName()
-    local before = DUI.DB.Active()
-    T.truthy(B.Restore("Other", good))
-    T.eq(data.Other.general.borderPx, 4)
+    T.truthy(P.Delete("Spare"))
+    local replaced, deleted = 0, 0
+    local replace, delete = P.Replace, P.Delete
+    P.Replace = function(...) replaced = replaced + 1 return replace(...) end
+    P.Delete = function(...) deleted = deleted + 1 return delete(...) end
+    local active, before = DUI.DB.ActiveName(), DUI.DB.Active()
+    T.truthy(B.RestoreAs(active, good))
+    T.truthy(B.BringBack("Spare", good))
+    T.falsy(B.BringBack(active, good), "the one in use is there: it isn't brought back over itself")
+    P.Replace, P.Delete = replace, delete
+    T.eq(replaced, 0); T.eq(deleted, 0)
     T.eq(DUI.DB.ActiveName(), active)
     T.eq(DUI.DB.Active(), before, "the active profile's table is the same one")
+    errorsFree()
+end)
+
+T.test("backups: a character still on the setup guide's stand-in keeps it", function()
+    local DUI, B, Store = load()
+    local name = DUI.DB.ActiveName()
+    local good = B.Take("auto")
+    local active = DUI.DB.Active()
+    active.unsaved = true
+    T.falsy(B.Exists(name))
+    local made, why = B.BringBack(name, good)
+    T.isnil(made, "the stand-in's name isn't free")
+    T.eq(type(why), "string")
+    T.eq(DUI.DB.Root().profileData[name], active, "the settings in use are still the same table")
     errorsFree()
 end)
 
